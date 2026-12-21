@@ -37,7 +37,7 @@ If Muse is connected to Cloudflare, paste this request into the side chat where 
 
 Muse can prepare the Worker up to the permissions granted to the connector. Complete the parts of steps 1 and 2 that Muse asks you to handle. Enter secrets in the designated Cloudflare or Muse fields. Open the link from step 3 on your own Worker URL and complete the identity check yourself.
 
-If browser authorization fails, [pair the same Worker over Bluetooth using a Mac and the Muse iPhone app](docs/operations.md#authorize-a-device). Then follow step 4 to register the destination and check a test notification.
+If browser authorization fails, try [Muse Link on a Mac](#muse-link) or the [original Bluetooth authorization procedure](docs/operations.md#authorize-a-device). Then follow step 4 to register the destination and check a test notification.
 
 Prepare your Cloudflare and GitHub accounts, the Muse side chat where you want notifications, and your Muse Gadget SDK token (`MUSE_SDK_TOKEN`). The token is for personal, non-commercial use. [Issue an SDK token](https://gadgets.muse.ai/settings/sdk-tokens) · [SDK token terms](https://gadgets.muse.ai/sdk-terms)
 
@@ -77,6 +77,20 @@ A successful reset returns an empty `204` response and issues no link. Pending n
 </details>
 
 This browser flow uses Muse's private authentication API. If Muse changes it or requires additional account checks, use the [Bluetooth authorization procedure](docs/operations.md#authorize-a-device). The Worker sends your password and verification code to Muse over HTTPS and does not persist them. Anyone with the setup link can use it until it expires, so keep it private.
+
+<a id="muse-link"></a>
+
+**Alternative to step 3 · Muse Link on a Mac**
+
+Open `Pair MuseKnock.command` on a Mac with Node.js 22.12+ and uv. Enter your Worker URL, admin token and Gadget SDK token. Under **Pairing method**, select **iPhone — Muse Link (no bond)** or **Android / Xiaomi — Muse Link (no bond)** and click **Start pairing**. In Muse, enable community devices under **Settings → Devices**, tap **+** and select the matching `MuseGadget…` name.
+
+Muse Link encrypts setup messages without requiring a Bluetooth bond. The Mac cannot verify the phone’s identity. Pair in private and click **Allow** only when your phone is waiting for confirmation immediately after you select the gadget. Approval shares your SDK token with the connected phone.
+
+**Device tests on this branch**
+
+- **iPhone** completed pairing on `7cee91b`. The Mac showed `subscribed → identity → handshake`, then **Allow** and **Pairing saved in your Worker**.
+- **Xiaomi 14 Ultra** discovered the gadget and reached `identity` on the same build. Muse reported a connection failure before `handshake` or Mac approval. The Android change in `8d490fc` adds `network_ready` and notification diagnostics. It still needs a device test.
+- **Retry after Cancel** by reopening `Pair MuseKnock.command` and using the new page. Reusing the old tab produced `Failed to fetch` in a device test. If the Worker already saved the pairing, continue with step 4.
 
 **4. Register and test the chat.** Ask Muse for a settings link, then make configuration changes in your browser.
 

@@ -87,7 +87,13 @@ unset MUSEKNOCK_ADMIN_TOKEN
 3. スマホの Muse で **設定 → デバイス → コミュニティデバイスを許可** をオンにし、**＋** から Mac に表示された `MuseGadget…` と同じ名前を選びます。
 4. **自分のスマホで選んだ直後に Muse が承認待ちになった場合だけ**、Mac で **Allow** を押します。心当たりのない要求は **Cancel** します。**Pairing saved in your Worker** が出たら手順 4 に進みます。
 
-Muse Link は Bluetooth で暗号化した認証情報を交換しますが、Mac は接続したスマホの身元を照合できません。承認すると相手に SDK トークンが渡るため、周囲に他人がいない場所で行ってください。Android で見つからない場合は **Cancel** し、iPhone があれば iPhone 用の方式を試してください。[従来の iPhone 認証手順](docs/operations.ja.md#初回の端末認証)
+Muse Link は Bluetooth で暗号化した認証情報を交換しますが、Mac は接続したスマホの身元を照合できません。承認すると相手に SDK トークンが渡るため、周囲に他人がいない場所で行ってください。[従来の iPhone 認証手順](docs/operations.ja.md#初回の端末認証)
+
+**このブランチでの実機確認**
+
+- **iPhone** は `7cee91b` で `subscribed → identity → handshake` まで進み、Mac で **Allow** を押すと **Pairing saved in your Worker** が表示されました。
+- **Xiaomi 14 Ultra** は同じ版で端末を検出し、`identity` まで進みました。`handshake` と Mac の承認画面に進む前に、Muse が接続エラーを表示しました。`8d490fc` で Android 向けに `network_ready` と通知の送信状況を追加しましたが、この変更は実機未確認です。
+- **Cancel 後に再試行する場合**は、`Pair MuseKnock.command` を開き直し、新しいページを使ってください。以前のタブで再試行すると `Failed to fetch` が出た例があります。Worker に保存済みなら手順 4 に進んでください。
 
 **4. 投稿先を登録してテストします。** 設定変更はブラウザで行います。
 
