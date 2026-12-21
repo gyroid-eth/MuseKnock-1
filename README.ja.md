@@ -37,7 +37,7 @@ Cloudflare コネクタを接続済みの Muse では、通知を受け取りた
 
 Muse はコネクタの権限で可能な範囲まで Worker の準備を進めます。手順 1・2 は、Muse から入力や操作を求められた箇所だけ行ってください。Secret は Cloudflare や Muse の指定欄に入力します。手順 3 のリンクを自分の Worker の URL で開き、本人確認を完了してください。
 
-ブラウザで Gadget 認証を完了できないときは、同じ Worker を [Mac と iPhone の Muse アプリで Bluetooth ペアリング](docs/operations.ja.md#初回の端末認証)できます。認証後は手順 4 で通知先を登録し、テスト通知を確認します。
+ブラウザ認証で追加の本人確認が出る場合や、Mac で Bluetooth のペアリングに失敗する場合は、[iPhone・Android での Muse Link](#muse-link) を試せます。認証後は手順 4 で通知先を登録し、テスト通知を確認します。
 
 Cloudflare と GitHub のアカウント、通知を受け取る Muse サイドチャット、Muse Gadget SDK トークン（`MUSE_SDK_TOKEN`）を用意します。トークンは個人・非商用利用向けです。[SDK トークンを発行する](https://gadgets.muse.ai/settings/sdk-tokens) · [利用条件](https://gadgets.muse.ai/sdk-terms)
 
@@ -76,7 +76,18 @@ unset MUSEKNOCK_ADMIN_TOKEN
 
 </details>
 
-このブラウザ方式は Muse の非公開認証 API を利用します。Muse の変更や追加の本人確認によって完了できない場合は、[Bluetooth を使う認証手順](docs/operations.ja.md#初回の端末認証)を使ってください。入力したパスワードと確認コードは Worker から Muse に HTTPS で送られ、Worker の保存領域には残しません。セットアップ URL は開いた人が利用できるため、他人に共有しないでください。
+このブラウザ方式は Muse の非公開認証 API を利用します。入力したパスワードと確認コードは Worker から Muse に HTTPS で送られ、Worker の保存領域には残しません。セットアップ URL は開いた人が利用できるため、他人に共有しないでください。
+
+<a id="muse-link"></a>
+
+**手順 3 の代替　Mac と iPhone・Android（Xiaomi）で Muse Link を使う（試験中）**
+
+1. Node.js 22.12 以降と uv がある Mac で、このフォークの `Pair MuseKnock.command` を開きます。自分の Worker URL、管理トークン、Gadget SDK トークンを入力します。
+2. **Pairing method** で **iPhone — Muse Link** または **Android / Xiaomi — Muse Link** を選び、**Start pairing** を押します。初回は **Replace** をオフにします。
+3. スマホの Muse で **設定 → デバイス → コミュニティデバイスを許可** をオンにし、**＋** から Mac に表示された `MuseGadget…` と同じ名前を選びます。
+4. **自分のスマホで選んだ直後に Muse が承認待ちになった場合だけ**、Mac で **Allow** を押します。心当たりのない要求は **Cancel** します。**Pairing saved in your Worker** が出たら手順 4 に進みます。
+
+Muse Link は Bluetooth で暗号化した認証情報を交換しますが、Mac は接続したスマホの身元を照合できません。承認すると相手に SDK トークンが渡るため、周囲に他人がいない場所で行ってください。Android で見つからない場合は **Cancel** し、iPhone があれば iPhone 用の方式を試してください。[従来の iPhone 認証手順](docs/operations.ja.md#初回の端末認証)
 
 **4. 投稿先を登録してテストします。** 設定変更はブラウザで行います。
 

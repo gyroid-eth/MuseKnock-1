@@ -13,7 +13,7 @@
 3. 从自己的 iPhone 发起连接后，在 Mac 上点 **Allow**，并在 Muse 的社区设备确认界面继续配对。
 4. Mac 提示配对信息已保存到 Worker 后，请 Muse 生成设置链接，注册目标侧边对话并确认收到测试通知。
 
-Mac 将连接与指定 iPhone 的蓝牙配对记录匹配后，才会显示批准提示。如果 macOS 无法匹配记录，或需使用原有的一次性验证码流程，请运行 `npm run pair -- --no-direct`，或在浏览器表单中取消勾选 **Pair directly in Muse and approve on this Mac**。按 Mac 上的提示，使用 nRF Connect 等蓝牙工具写入验证码，再返回 Muse。
+Mac 将连接与指定 iPhone 的蓝牙配对记录匹配后，才会显示批准提示。如果 macOS 无法匹配记录，或需使用原有的一次性验证码流程，请运行 `npm run pair -- --no-direct`，或在浏览器表单的 **Pairing method** 中选择 **iPhone — one-time code with BLE reader**。按 Mac 上的提示，使用 nRF Connect 等蓝牙工具写入验证码，再返回 Muse。
 
 如果已有供此 Worker 使用的有效配对，可在 Cloudflare 的 **Settings → Variables and Secrets** 中将同一配对的 `MUSE_NODE_ID`、`MUSE_SDK_TOKEN` 和 `MUSE_REFRESH_TOKEN` 一起设为密钥并部署。通过管理 MCP 调用 `begin_muse_pairing`，返回 `configured` 后即可注册侧边对话。
 

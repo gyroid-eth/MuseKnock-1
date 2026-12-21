@@ -177,8 +177,34 @@ class MacPairingTest(unittest.TestCase):
         self.assertEqual(characteristic.permissions(), CB.CBAttributePermissionsWriteEncryptionRequired)
         self.assertEqual(characteristic.descriptors()[0].value(), "MuseKnock verification")
 
-    def start_press_session(self):
-        self.radio.configure("homelink-000001", "fixture-sdk", direct=True, phone_address=self.phone_address)
+    def test_link_advertises_setup_uuid_on_android_and_only_link_opens_gatt(self):
+        for link in (None, "iphone", "android"):
+            with self.subTest(link=link):
+                self.radio.configure("homelink-000001", "fixture-sdk", direct=True, link=link,
+                                     phone_address=None if link else self.phone_address)
+                services, advertisements = [], []
+                manager = SimpleNamespace(state=lambda: CB.CBManagerStatePoweredOn, addService_=services.append,
+                                          startAdvertising_=advertisements.append)
+                self.radio.peripheralManagerDidUpdateState_(manager)
+                for service in services:
+                    self.radio.peripheralManager_didAddService_error_(manager, service, None)
+                expected = {CB.CBAdvertisementDataLocalNameKey: "MuseGadget000001"}
+                if link == "android":
+                    expected[CB.CBAdvertisementDataServiceUUIDsKey] = [CB.CBUUID.UUIDWithString_(module["SERVICE"])]
+                self.assertEqual(advertisements, [expected])
+                self.assertEqual(self.radio.rx.permissions(), CB.CBAttributePermissionsWriteable if link
+                                 else CB.CBAttributePermissionsWriteEncryptionRequired)
+                self.assertEqual(self.radio.tx.permissions(), CB.CBAttributePermissionsReadable if link
+                                 else CB.CBAttributePermissionsReadEncryptionRequired)
+                notify = CB.CBCharacteristicPropertyNotify if link else CB.CBCharacteristicPropertyNotifyEncryptionRequired
+                self.assertEqual(self.radio.tx.properties(), CB.CBCharacteristicPropertyRead | notify)
+                self.assertEqual(self.radio.controller.device_info()["mgcommands"], 1)
+        with self.assertRaises(ValueError):
+            self.radio.configure("homelink-000001", "fixture-sdk", direct=False, link="android")
+
+    def start_press_session(self, link=None):
+        self.radio.configure("homelink-000001", "fixture-sdk", direct=True, link=link,
+                             phone_address=None if link else self.phone_address)
         self.subscribe(self.phone)
         pairing = self.radio.controller._pairing
         self.assertEqual(pairing.device_info()["pairing_policy"], "confirm_press")
@@ -199,6 +225,48 @@ class MacPairingTest(unittest.TestCase):
         self.assertIsNone(self.radio.approval)
         return {"action": "pairing_encrypted", "session_id": ready["session_id"],
                 "counter": "0", "ciphertext": "LO2pD7qlezotlO0Ouabt8DJxV9hOKXgbwZIOrDoxNh-MouF8", "tag": "WLUUWnL6UoWRaJ5Wd5jXhw"}
+
+    def test_link_requires_prompt_delivery_and_consent_from_a_single_session(self):
+        for link, decision in (("iphone", 0), ("android", 1)):
+            with self.subTest(link=link):
+                finished = self.start_press_session(link)
+                self.subscribe(self.other)
+                self.assertEqual(self.radio.central, self.phone)
+                self.assertEqual(self.write(self.other, self.radio.rx, self.hello), CB.CBATTErrorInsufficientAuthorization)
+                self.radio.manager = SimpleNamespace(updateValue_forCharacteristic_onSubscribedCentrals_=lambda *_: False)
+                dialog = SimpleNamespace(poll=lambda: decision)
+                with patch.dict(Radio.flush.__globals__, confirm_phone=lambda name, link: dialog if link else None):
+                    self.write(self.phone, self.radio.rx, json.dumps(finished).encode())
+                    self.radio.flush()
+                    self.assertIsNone(self.radio.approval)
+                    self.radio.manager.updateValue_forCharacteristic_onSubscribedCentrals_ = lambda *_: True
+                    for _ in range(16):
+                        self.radio.next_notification_at = 0
+                        self.radio.flush()
+                        if self.radio.approval:
+                            break
+                    self.assertIs(self.radio.approval[0], dialog)
+                    self.assertFalse(self.radio.controller._pairing.confirmed)
+                    self.radio.flush()
+                self.assertEqual(self.radio.controller._pairing.confirmed, decision == 0)
+                self.assertEqual(self.radio.owner_id, self.phone.identifier() if decision == 0 else None)
+                self.disconnect(self.phone)
+                self.subscribe(self.other)
+                self.assertIsNone(self.radio.central)
+
+    def test_link_disconnect_or_replaced_hello_cancels_pending_prompt(self):
+        for disconnect in (False, True):
+            with self.subTest(disconnect=disconnect):
+                finished = self.start_press_session("android")
+                self.radio.inspect_discovery(json.dumps(finished).encode())
+                self.assertIsNotNone(self.radio.pending_press)
+                if disconnect:
+                    self.disconnect(self.phone)
+                else:
+                    self.radio.inspect_discovery(self.hello)
+                    self.assertIsNotNone(self.radio.stopped)
+                self.assertIsNone(self.radio.pending_press)
+                self.assertFalse(self.radio.controller._pairing.confirmed)
 
     def test_press_requires_authenticated_finished_and_current_local_consent(self):
         for decision in (0, 1):
