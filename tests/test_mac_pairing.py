@@ -202,6 +202,52 @@ class MacPairingTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.radio.configure("homelink-000001", "fixture-sdk", direct=False, link="android")
 
+    def test_android_device_info_reports_only_framing_and_retries_busy_notification(self):
+        for online, limit in ((True, 512), (False, 20)):
+            with self.subTest(online=online, limit=limit):
+                self.radio.configure("homelink-000001", "private-fixture", direct=True, link="android",
+                                     android_online=online)
+                self.phone.maximumUpdateValueLength = lambda: limit
+                self.radio.manager = self.manager
+                sent = []
+                self.manager.updateValue_forCharacteristic_onSubscribedCentrals_ = lambda *_: False
+                now = [1.0]
+                with contextlib.redirect_stdout(io.StringIO()) as output, patch.object(
+                        module["time"], "monotonic", side_effect=lambda: now[0]), patch.dict(
+                        Radio.flush.__globals__, is_online=lambda: self.fail("network probe during discovery")):
+                    self.subscribe(self.phone)
+                    self.write(self.phone, self.radio.rx, b'{"action":"get_device_info"}')
+                    self.radio.flush()
+                    self.radio.flush()
+                    self.manager.updateValue_forCharacteristic_onSubscribedCentrals_ = (
+                        lambda packet, *_: sent.append(packet) or True)
+                    for _ in range(32):
+                        now[0] += 0.06
+                        self.radio.flush()
+                        if self.radio.pending is None and self.radio.outbox.empty():
+                            break
+                    self.radio.inspect_discovery(b'{"action":"private-fixture"}')
+                    self.radio.inspect_discovery(b'private-fixture')
+                    self.radio.inspect_discovery(b'\xfe\x00\x02private-fixture')
+                assembler = module["ChunkAssembler"]()
+                messages = [raw for packet in sent if (raw := assembler.feed(packet)) is not None]
+                self.assertEqual(len(messages), 1)
+                self.assertTrue(all(len(packet) <= min(limit, 160) for packet in sent))
+                info = json.loads(messages[0])
+                self.assertIs(info["network_ready"], online)
+                self.assertEqual((info["pairing_protocol"], info["pairing_policy"], info["mgcommands"], info["wifi"]),
+                                 (5, "confirm_press", 1, "none"))
+                self.assertNotIn("private-fixture", output.getvalue())
+                self.assertNotIn("homelink-", output.getvalue())
+                events = [json.loads(line) for line in output.getvalue().splitlines()]
+                self.assertEqual(events[2], {"identityBytes": len(messages[0]), "fragments": len(sent),
+                                             "updateLimit": limit, "networkReady": online})
+                self.assertEqual(events[3]["identityTx"], "busy")
+                self.assertEqual([event["index"] for event in events if event.get("identityTx") == "accepted"],
+                                 list(range(1, len(sent) + 1)))
+                self.assertEqual([event["progress"] for event in events[-3:]],
+                                 ["rx_unsupported", "rx_invalid", "rx_fragmented"])
+
     def start_press_session(self, link=None):
         self.radio.configure("homelink-000001", "fixture-sdk", direct=True, link=link,
                              phone_address=None if link else self.phone_address)

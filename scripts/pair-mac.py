@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import dataclass
 
 import CoreBluetooth as CB
 import objc
@@ -94,9 +95,16 @@ class Network:
         return {"ssid": "Use current connection", "rssi": -40, "secure": False}
 
 
+@dataclass
+class IdentityFragment:
+    data: bytes
+    queued_at: float
+    busy: bool = False
+
+
 class Radio(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDelegate")]):
     @objc.python_method
-    def configure(self, node, sdk, direct=False, phone_address=None, link=None):
+    def configure(self, node, sdk, direct=False, phone_address=None, link=None, android_online=None):
         if link is not None and (link not in ("iphone", "android") or not direct or phone_address):
             raise ValueError("Invalid Link pairing mode")
         suffix = re.fullmatch(r"homelink-([a-f0-9]{6})", node)
@@ -123,11 +131,14 @@ class Radio(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDelegate
         self.pending = None
         self.next_notification_at = 0.0
         self.discovery = ChunkAssembler()
+        self.waiting_for_hello = False
         self.packet_length = 20
         self.last_notification = b""
         session = PressPairingSession if direct else PairingSession
         controller = PressSetupController if direct else MacSetupController
         options = {"request_press": self.request_press} if direct else {}
+        if link == "android":
+            options["android_online"] = android_online
         self.controller = controller(
             pairing=session(node_id=node, device_id=identity.device_id,
                                    mac=identity.mac, firmware_version="1.0.0", sdk_token=sdk),
@@ -154,6 +165,13 @@ class Radio(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDelegate
     def send_packets(self, packets):
         for packet in packets:
             self.outbox.put(packet, timeout=2)
+
+    @objc.python_method
+    def send_device_info(self, packets, size, online):
+        now = time.monotonic()
+        self.send_packets([IdentityFragment(packet, now) for packet in packets])
+        self.waiting_for_hello = True
+        emit(identityBytes=size, fragments=len(packets), updateLimit=self.packet_length, networkReady=online)
 
     @objc.python_method
     def mtu(self):
@@ -253,6 +271,7 @@ class Radio(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDelegate
             self.controller.on_disconnect()
             self.central = None
             self.discovery.reset()
+            self.waiting_for_hello = False
             self.pending = None
             self.next_notification_at = 0.0
             self.last_notification = b""
@@ -315,21 +334,28 @@ class Radio(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDelegate
             return
         raw = self.discovery.feed(packet)
         if raw is None or len(raw) > 8192:
+            if self.waiting_for_hello and packet.startswith(b"\xfe\x00"):
+                emit(progress="rx_fragmented")
             return
         try:
             message = json.loads(raw)
         except (ValueError, RecursionError):
+            if self.waiting_for_hello:
+                emit(progress="rx_invalid")
             return
         if not isinstance(message, dict):
             return
         action = message.get("action")
         if self.direct and action == "pairing_client_hello":
+            self.waiting_for_hello = False
             if self.link and (self.approval or self.pending_press or self.owner_id is not None):
                 self.cancel_approval()
                 self.stopped = "The pairing request changed. Start pairing again."
                 return
             self.cancel_approval()
         if self.direct and action not in ("get_device_info", "pairing_client_hello", "pairing_encrypted"):
+            if self.waiting_for_hello:
+                emit(progress="rx_unsupported")
             return
         if action in ("get_device_info", "wifi_scan", "pairing_client_hello"):
             emit(progress={"get_device_info": "identity", "wifi_scan": "scan", "pairing_client_hello": "handshake"}[action])
@@ -393,13 +419,21 @@ class Radio(NSObject, protocols=[objc.protocolNamed("CBPeripheralManagerDelegate
                 return
             fragment = self.pending
             packet = fragment
-            if isinstance(fragment, CompletionFragment):
+            if isinstance(fragment, IdentityFragment):
+                packet = fragment.data
+            elif isinstance(fragment, CompletionFragment):
                 if not self.controller.can_send_completion(fragment.generation):
                     self.stopped = "The pairing session expired before the completion notification was sent."
                     return
                 packet = fragment.data
-            if not self.manager.updateValue_forCharacteristic_onSubscribedCentrals_(
-                    packet, self.tx, [self.central]):
+            accepted = self.manager.updateValue_forCharacteristic_onSubscribedCentrals_(
+                packet, self.tx, [self.central])
+            if isinstance(fragment, IdentityFragment) and (accepted or not fragment.busy):
+                # A successful update means CoreBluetooth queued it, not that Muse read it.
+                emit(identityTx="accepted" if accepted else "busy", index=packet[1] + 1,
+                     fragments=packet[2], size=len(packet), elapsedMs=round((now - fragment.queued_at) * 1000))
+                fragment.busy = not accepted
+            if not accepted:
                 return
             if isinstance(fragment, CompletionFragment) and fragment.last:
                 self.completed.set()
@@ -414,8 +448,11 @@ def run():
     config = json.loads(sys.stdin.readline())
     direct = config.get("direct") is True
     link = config.get("link")
+    # Keep the Linux SDK reachability probe off the GATT request path.
+    android_online = is_online(timeout=2) if link == "android" else None
     radio.configure(config["nodeId"], config["sdkToken"], direct=direct,
-                    phone_address=select_phone_address() if direct and link is None else None, link=link)
+                    phone_address=select_phone_address() if direct and link is None else None,
+                    link=link, android_online=android_online)
     radio.manager = CB.CBPeripheralManager.alloc().initWithDelegate_queue_(radio, None)
     deadline = time.monotonic() + 600
     done_at = None

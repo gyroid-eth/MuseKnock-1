@@ -177,14 +177,27 @@ class MacSetupController(SetupController):
 
 
 class PressSetupController(MacSetupController):
-    def __init__(self, *, request_press, **kwargs):
+    def __init__(self, *, request_press, android_online=None, **kwargs):
         super().__init__(**kwargs)
         self._request_press = request_press
+        self._android_online = android_online
 
     def device_info(self):
-        return {"type": "device_info", "node_id": self._identity.setup_node_id,
+        info = {"type": "device_info", "node_id": self._identity.setup_node_id,
                 "version": self._version, "build_sha": "", **self._pairing.device_info(),
                 "wifi": "none", "mgcommands": 1}
+        if self._android_online is not None:
+            info["network_ready"] = self._android_online
+        return info
+
+    def send_json(self, obj):
+        if self._android_online is None or obj.get("type") != "device_info":
+            return super().send_json(obj)
+        # Tag only public discovery frames. Keep the SDK's framing and pacing.
+        with self._tx_lock:
+            payload = json.dumps(obj, separators=(",", ":")).encode()
+            packets = encode_chunks(payload, self._transport.mtu())
+            self._transport.send_device_info(packets, len(payload), self._android_online)
 
     def _handle_wifi_scan(self):
         self.send_status("error_wifi_unsupported")

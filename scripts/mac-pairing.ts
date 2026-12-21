@@ -14,7 +14,12 @@ const event = z.union([
   }),
   z.object({ directAdvertising: z.string().regex(/^MuseGadget[A-F0-9]{6}$/) }),
   z.object({ verified: z.literal(true) }),
-  z.object({ progress: z.enum(['subscribed', 'identity', 'scan', 'handshake', 'reconnect', 'network', 'unrecognized']) }),
+  z.object({ progress: z.enum(['subscribed', 'identity', 'scan', 'handshake', 'reconnect', 'network', 'unrecognized',
+    'rx_fragmented', 'rx_invalid', 'rx_unsupported']) }),
+  z.object({ identityBytes: z.int().positive(), fragments: z.int().positive(), updateLimit: z.int().positive(),
+    networkReady: z.boolean() }),
+  z.object({ identityTx: z.enum(['accepted', 'busy']), index: z.int().positive(), fragments: z.int().positive(),
+    size: z.int().positive(), elapsedMs: z.int().nonnegative() }),
   z.object({ refreshToken: museDeviceSchema.shape.refreshToken }),
 ])
 
@@ -58,6 +63,12 @@ export async function pairMac(
         report('Choose Write with response. Enter this one-time value as hex bytes or as UTF-8 text: ' + message.proof.toUpperCase())
       } else if ('verified' in message) {
         report('Phone verified. Disconnect the Bluetooth reader, then open Muse → Settings → Devices → Allow community devices → Add Device. Select the same gadget directly from the list. At the Wi-Fi list, select “Use current connection”.')
+      } else if ('identityBytes' in message) {
+        report('Bluetooth: device_info ' + message.identityBytes + ' B, ' + message.fragments +
+          ' fragments, max update ' + message.updateLimit + ' B, network_ready=' + message.networkReady)
+      } else if ('identityTx' in message) {
+        report('Bluetooth: device_info ' + message.index + '/' + message.fragments + ' (' + message.size +
+          ' B) Mac ' + message.identityTx + ' +' + message.elapsedMs + ' ms')
       } else if ('progress' in message) {
         report(message.progress === 'unrecognized'
           ? 'Mac could not match the connection to the selected iPhone. Check its Bluetooth address and system pairing. If macOS cannot resolve the bond, use the one-time code option (--no-direct).'
